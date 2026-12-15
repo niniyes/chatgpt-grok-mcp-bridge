@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grok 问答记录</title>
+<style>
+  :root{color-scheme:light dark;font-family:Inter,system-ui,sans-serif;color:CanvasText;background:Canvas}
+  body{margin:0}main{padding:1rem}header{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
+  h1{font-size:1rem;margin:0}#status,time{color:GrayText;font-size:.8rem}#messages{display:grid;gap:.65rem;margin:.75rem 0;max-height:26rem;overflow:auto}
+  article{border:1px solid color-mix(in srgb,CanvasText 16%,Canvas);border-radius:.65rem;padding:.8rem}
+  h2{font-size:.86rem;margin:.6rem 0 .15rem}p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2rem 0 .5rem;font-size:.9rem;line-height:1.5}
+  .progress{font-size:.82rem;font-weight:650;line-height:1.35;white-space:normal;max-width:65%;text-align:right}
+  footer{display:flex;flex-wrap:wrap;gap:.5rem}
+  button{font:inherit;background:Canvas;color:CanvasText;border:1px solid GrayText;border-radius:.4rem;padding:.3rem .65rem;cursor:pointer}
+</style>
+<main>
+  <header><h1>Grok 问答与处理进度</h1><span id="status" role="status">正在连接…</span></header>
+  <section id="messages" aria-label="问答记录"></section>
+  <footer><button id="refresh">刷新进度</button><button id="older" hidden>查看更早的问答</button></footer>
+</main>
+<script>
+  const messages = document.querySelector('#messages');
+  const status = document.querySelector('#status');
+  const older = document.querySelector('#older');
+  const refreshButton = document.querySelector('#refresh');
+  const history = new Map();
+  const callbacks = new Map();
+  const send = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  let nextId = 0;
+  let room;
+  let before = null;
+  let hasLoadedEarlier = false;
+  let ready = false;
+  let loading = false;
+  let lastSize = '';
+
+  function request(method, params) {
+    const id = ++nextId;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        callbacks.delete(id);
+        reject(new Error('连接超时'));
+      }, 8000);
+      callbacks.set(id, (message) => {
+        clearTimeout(timeout);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result);
+      });
+      send({ id, method, params });
+    });
+  }
+
+  function line(card, tag, value) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    card.append(element);
+    return element;
+  }
+
+  function progress(entry) {
+    switch (entry.answer_state) {
+      case 'delivered': return 'Grok 已确认收到';
+      case 'sending': return 'GPT 已答复，正在回传';
+      case 'waiting': return 'GPT 已答复，等 Grok 确认';
+      case 'received': return 'Grok 回执已到，正在确认';
+      case 'rejected': return 'GPT 已答复，Grok 拒收';
+      case 'uncertain': return 'GPT 已答复，回传状态待确认';
+    }
+    if (entry.work_started_at) return 'GPT 已开始处理';
+    if (entry.question_state === 'received') return '请求已保存，Work 通知待重试';
+    return 'Work 已收到，等 GPT 开始';
+  }
+
+  function render(page, earlier = false) {
+    if (typeof page?.room !== 'string' || !Array.isArray(page.messages)) return;
+    if (room && room !== page.room) return;
+    room = page.room;
+    if (earlier || !hasLoadedEarlier) before = page.before;
+    if (earlier) hasLoadedEarlier = true;
+    let changed = !messages.childElementCount;
+    for (const message of page.messages) {
+      if (JSON.stringify(history.get(message.id)) === JSON.stringify(message)) continue;
+      history.set(message.id, message);
+      changed = true;
+    }
+    if (changed) {
+      const cards = [...history.values()].sort((a, b) => b.created - a.created || b.id.localeCompare(a.id)).map((entry) => {
+        const card = document.createElement('article');
+        const heading = document.createElement('header');
+        const timestamp = new Date(entry.created);
+        line(heading, 'time', timestamp.toLocaleString('zh-CN', { hour12: false })).dateTime = timestamp.toISOString();
+        line(heading, 'span', progress(entry)).className = 'progress';
+        card.append(heading);
+        line(card, 'h2', 'Grok 的问题');
+        line(card, 'p', entry.question);
+        if (entry.answer !== null && entry.answer !== undefined) {
+          line(card, 'h2', 'GPT 的答复');
+          line(card, 'p', entry.answer);
+        }
+        return card;
+      });
+      messages.replaceChildren(...cards);
+    }
+    older.hidden = !before;
+    status.textContent = history.size ? '自动更新' : '暂无问答';
+  }
+
+  async function refresh(earlier = false) {
+    if (!room || loading || (!earlier && document.hidden)) return;
+    loading = true;
+    older.disabled = true;
+    refreshButton.disabled = true;
+    try {
+      const args = { room, ...(earlier ? { before } : {}) };
+      const result = ready
+        ? await request('tools/call', { name: 'read_grok_transcript', arguments: args })
+        : await window.openai?.callTool?.('read_grok_transcript', args);
+      if (result?.isError || !result?.structuredContent) throw new Error('读取失败');
+      render(result.structuredContent, earlier);
+    } catch {
+      status.textContent = '同步中断，稍后重试';
+    } finally {
+      loading = false;
+      older.disabled = false;
+      refreshButton.disabled = false;
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (event.source !== parent || data?.jsonrpc !== '2.0') return;
+    if (callbacks.has(data.id)) {
+      const reply = callbacks.get(data.id);
+      callbacks.delete(data.id);
+      reply(data);
+      return;
+    }
+    if (data.method === 'ui/notifications/tool-result') render(data.params?.structuredContent);
+  });
+
+  const initial = window.openai?.toolOutput;
+  render(initial?.structuredContent ?? initial);
+  request('ui/initialize', {
+    appInfo: { name: 'Grok 问答记录', version: '1.0.0' },
+    appCapabilities: {},
+    protocolVersion: '2026-01-26',
+  }).then(() => {
+    ready = true;
+    send({ method: 'ui/notifications/initialized' });
+    new ResizeObserver(() => {
+      const width = document.documentElement.clientWidth;
+      const height = document.querySelector('main').offsetHeight;
+      const size = `${width}x${height}`;
+      if (size === lastSize) return;
+      lastSize = size;
+      send({ method: 'ui/notifications/size-changed', params: { width, height } });
+    }).observe(document.querySelector('main'));
+  }).catch(() => {
+    if (!window.openai?.callTool) status.textContent = '当前窗口未连接自动更新';
+  });
+  refreshButton.addEventListener('click', () => refresh());
+  older.addEventListener('click', () => refresh(true));
+  document.addEventListener('visibilitychange', () => refresh());
+  setInterval(() => refresh(), 10000);
+</script>
+</html>

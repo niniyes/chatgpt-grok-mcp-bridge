@@ -1,0 +1,9 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    { "idx": 0, "version": "6", "when": 1794800000000, "tag": "0000_dialogue", "breakpoints": true },
+    { "idx": 1, "version": "6", "when": 1794899000000, "tag": "0001_grok_chat_context", "breakpoints": true },
+    { "idx": 2, "version": "6", "when": 1794909000000, "tag": "0002_work_progress", "breakpoints": true }
+  ]
+}

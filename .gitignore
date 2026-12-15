@@ -1,0 +1,11 @@
+node_modules/
+dist/
+cloud-worker/dist/
+cloud-worker/.openai/hosting.json
+local-bridge/.env
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store
+Thumbs.db
+*.log

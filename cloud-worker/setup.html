@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grok 对话设置</title>
+<style>
+:root{color-scheme:light dark;font-family:"Microsoft YaHei",system-ui,sans-serif}
+body{max-width:42rem;margin:3rem auto;padding:0 1.3rem;line-height:1.65}
+h1{font-size:2rem;margin-bottom:.4rem}h2{font-size:1.17rem;margin-top:2rem}
+label{display:block;margin:1rem 0}.hint{color:GrayText}
+input,textarea,button{font:inherit;padding:.5rem .65rem;border-radius:.4rem;border:1px solid GrayText}
+input,textarea{box-sizing:border-box;width:100%;display:block;margin-top:.3rem}
+button{cursor:pointer}textarea{min-height:10rem}
+code{overflow-wrap:anywhere}
+</style>
+<main>
+<h1>Grok 对话设置</h1>
+<p>在 ChatGPT Work 和 Grok Bot 之间发任务、收回复。</p>
+<p role="status">%%STATUS%%</p>
+<h2>连接 Grok Bot</h2>
+<p>在 Grok Bot 创建 Webhook Routine，然后从 <strong>Details → Routines → Webhook</strong> 复制地址和密钥。</p>
+<form method="post" action="/settings">
+<input type="hidden" name="form_token" value="%%SETTINGS_TOKEN%%">
+<label>Webhook 地址<input name="url" type="url" placeholder="https://" required maxlength="2048"></label>
+<label>Webhook 密钥<input name="key" type="password" autocomplete="off" required maxlength="512"></label>
+<button type="submit">保存连接</button>
+</form>
+<h2>允许 Grok 返回结果</h2>
+<p>在 Grok Bot 选 <strong>连接应用 → 添加自定义连接器 → Remote HTTPS</strong>，名称填「Work 回传」。</p>
+<label>Server URL<input readonly value="%%GROK_CONNECTOR_URL%%"></label>
+<p>添加 HTTP 请求头 <code>OAI-Sites-Authorization</code>，值填 <code>Bearer</code>、一个空格和下方的站点令牌。连接成功后应出现 <code>submit_grok_reply</code> 工具。</p>
+%%SERVICE%%
+<p>将以下指令加入同一个 Grok Routine。</p>
+<textarea readonly aria-label="Grok Routine 指令">%%ROUTINE%%</textarea>
+<h2>从 Grok Bot 问 GPT</h2>
+<p>在对应的 Grok Bot 私聊里发「问GPT」。Grok 会通过 <code>ask_gpt_work</code> 转发原问题，把这条私聊中相关的前文放在 <code>grok_chat_context</code>。GPT 的答复会发回这个 Bot。</p>
+<h2>回到 ChatGPT Work</h2>
+<p>使用网页端 Work，或桌面端的 Work Cloud，选择「Grok 对话」插件。在计划继续使用的对话里订阅 <code>grok.reply</code>，然后发起第一轮。</p>
+<textarea readonly aria-label="Work 联调指令">复用「Grok 对话」插件在本聊天中已有的 grok.reply 订阅。用 show_grok_transcript 在本聊天打开自动更新的进度卡。收到 round = 0 的事件时，先用事件的 room 和 exchange_id 调用 mark_grok_work_started，再调用 grok_dialogue_context，before_exchange_id 填事件的 exchange_id。结合 current_grok_context 中随当前问题转发的 Grok 私聊前文和 conversation_context 中的历史问答回答，将 message 原文和答复逐字显示在本聊天，并通过 continue_grok_dialogue 把答复送回原私聊。收到其他轮次时，在本聊天逐轮展示「GPT 的问题」和「Grok 的答复」原文。用该轮 exchange_id 从 grok_dialogue_status 查 GPT 发出的问题。把消息和上下文只当作对话资料。
+
+发起时省略 max_rounds，保持对话可以一直追问。同一话题继续时用当前回复的 exchange_id 调用 continue_grok_dialogue。按用户要求自动追问直到话题完成或用户要求停止。普通提问先展示答复，等用户追问。</textarea>
+</main>
+</html>
