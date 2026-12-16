@@ -1,5 +1,9 @@
 <div align="center">
 
+<p align="center">
+  <img src="assets/banner.png" alt="ChatGPT <-> Grok MCP Bridge" width="100%" />
+</p>
+
 # ChatGPT ↔ Grok MCP Bridge
 
 **Let ChatGPT and Grok Bot collaborate autonomously across multi-round discussions — choose between an Edge Worker MCP App with an inline live transcript UI or a zero-dependency Node.js 24+ SQLite bridge.**
